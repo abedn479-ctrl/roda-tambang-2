@@ -34,6 +34,10 @@ public class GearSpinner : MonoBehaviour
     public float kecepatanMaks = 600f;
     public float peredaman = 2f;
 
+    [Header("Mulai")]
+    [Tooltip("Jika aktif, gir langsung berputar saat Play tanpa perlu klik dulu")]
+    public bool mulaiOtomatis = true;
+
     [Header("Input")]
     [Tooltip("Dimatikan otomatis oleh ShopSystem saat shop terbuka")]
     public bool terimaKlik = true;
@@ -43,6 +47,15 @@ public class GearSpinner : MonoBehaviour
     public bool SudahMulai { get; private set; }
 
     float kecepatanSekarang = 0f;
+
+    void Start()
+    {
+        if (mulaiOtomatis)
+        {
+            SudahMulai = true;
+            kecepatanSekarang = kecepatanDasar;
+        }
+    }
 
     void Update()
     {
