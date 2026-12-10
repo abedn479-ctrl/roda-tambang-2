@@ -215,8 +215,9 @@ public class ShopSystem : MonoBehaviour
             var g = daftarGir[i];
             g.dimiliki = (i == 0);   // gir level 1 dimiliki dari awal
 
-            g.tombol = BuatTombolUI("BUY_" + g.nama, cs.transform, new Vector2(0.5f, 0.5f),
-                                    Vector2.zero, ukuranTombol, out g.label, out g.latar);
+            if (g.tombol == null)    // buat hanya kalau belum ada di Hierarchy
+                g.tombol = BuatTombolUI("BUY_" + g.nama, cs.transform, new Vector2(0.5f, 0.5f),
+                                        Vector2.zero, ukuranTombol, out g.label, out g.latar);
             int idx = i;
             g.tombol.onClick.AddListener(() => KlikGir(idx));
             g.tombol.gameObject.SetActive(false);
@@ -227,6 +228,40 @@ public class ShopSystem : MonoBehaviour
 
         AturTampilan(false);
         Equip(0);
+    }
+
+    // ---------- Buat tombol di Hierarchy (saat tidak Play) ----------
+    [ContextMenu("Buat Tombol di Hierarchy")]
+    void BuatTombolDiEditor()
+    {
+#if UNITY_EDITOR
+        Canvas cs = CanvasTombol;
+        if (Application.isPlaying || cs == null || daftarGir == null) return;
+        UnityEditor.Undo.RecordObject(this, "Buat Tombol");
+
+        if (tombolKembali == null)
+        {
+            TMP_Text t; Image im;
+            tombolKembali = BuatTombolUI("BACK", cs.transform, new Vector2(0f, 1f),
+                                         new Vector2(200f, -80f), new Vector2(260f, 90f), out t, out im);
+            t.text = "BACK";
+            UnityEditor.Undo.RegisterCreatedObjectUndo(tombolKembali.gameObject, "Buat Tombol");
+        }
+
+        for (int i = 0; i < daftarGir.Length; i++)
+        {
+            var g = daftarGir[i];
+            if (g.tombol != null) continue;
+
+            var posisi = new Vector2((i % 5 - 2) * 320f, i < 5 ? 0f : -150f);
+            g.tombol = BuatTombolUI("BUY_" + g.nama, cs.transform, new Vector2(0.5f, 0.5f),
+                                    posisi, ukuranTombol, out g.label, out g.latar);
+            g.label.text = "BUY " + g.harga;
+            UnityEditor.Undo.RegisterCreatedObjectUndo(g.tombol.gameObject, "Buat Tombol");
+        }
+
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
     }
 
     // ---------- Buka / tutup shop ----------

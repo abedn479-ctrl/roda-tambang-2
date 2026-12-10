@@ -16,6 +16,12 @@ public class KatrolIkutLine : MonoBehaviour
     public Vector3 sumbuPutar = Vector3.forward;
     public bool balikArahPutar = false;
 
+    [Header("Posisi Awal")]
+    [Tooltip("Posisi Transform dari editor dipertahankan. Katrol hanya bergerak relatif dari posisi itu")]
+    public bool pertahankanPosisiEditor = true;
+    [Tooltip("Mulai dari titik garis yang paling dekat dengan katrol. Kalau mati, mulai dari ujung awal garis")]
+    public bool mulaiDariTitikTerdekat = true;
+
     [Header("Gerak (mengikuti gir yang diklik)")]
     public ModeGerak mode = ModeGerak.BolakBalik;
     [Tooltip("Kosongkan untuk dicari otomatis (GearSpinner di GameManager)")]
@@ -26,8 +32,14 @@ public class KatrolIkutLine : MonoBehaviour
     public float pengali = 1f;
 
     [Header("Orientasi")]
-    [Tooltip("Centang kalau badan katrol harus menghadap arah garis")]
+    [Tooltip("Katrol ikut berbelok mengikuti garis, hanya di sekitar Sumbu Orientasi (tidak mendongak ke atas/bawah)")]
     public bool hadapiArahGaris = false;
+    [Tooltip("Katrol hanya berputar mengelilingi sumbu ini. Garis mendatar (tampak atas) = 0,1,0. Garis di bidang tampak samping = 0,0,1")]
+    public Vector3 sumbuOrientasi = Vector3.up;
+    [Tooltip("Kehalusan belokan. Makin besar makin cepat mengikuti garis, makin kecil makin halus")]
+    public float kehalusanBelok = 12f;
+    [Tooltip("Batasi belokan maksimum dari arah awal (derajat). 180 = tanpa batas")]
+    [Range(0f, 180f)] public float batasBelok = 180f;
 
     readonly List<Vector3> titik = new List<Vector3>();
     readonly List<float> panjangKumulatif = new List<float>();
@@ -35,10 +47,25 @@ public class KatrolIkutLine : MonoBehaviour
     int arah = 1;
     float gearSebelumnya;
 
+    bool sudahAcuan = false;
+    Vector3 posisiAwalKatrol;       // posisi Transform dari editor
+    Quaternion rotasiAwalKatrol;    // rotasi Transform dari editor
+    Vector3 posisiAwalModel;        // posisi dunia model dari editor
+    Vector3 offsetModelLokal;       // posisi model relatif terhadap Transform ini
+    Vector3 titikAwalDiGaris;
+    Vector3 arahAcuan;              // arah garis awal (diproyeksikan ke bidang orientasi)
+    float sudutOrientasi = 0f;      // belokan sekarang (derajat), dihaluskan
+
     void Start()
     {
         if (modelKatrol == null) modelKatrol = transform;
         if (gearSpinner == null) gearSpinner = FindFirstObjectByType<GearSpinner>();
+
+        // simpan kondisi dari editor sebelum apa pun bergerak
+        posisiAwalKatrol = transform.position;
+        rotasiAwalKatrol = transform.rotation;
+        posisiAwalModel = modelKatrol.position;
+        offsetModelLokal = Quaternion.Inverse(transform.rotation) * (modelKatrol.position - transform.position);
 
         if (gearSpinner == null)
         {
@@ -64,6 +91,26 @@ public class KatrolIkutLine : MonoBehaviour
         float total = panjangKumulatif[panjangKumulatif.Count - 1];
         if (total <= 0.0001f) return;
 
+        Vector3 sumbu = sumbuOrientasi.sqrMagnitude > 0.0001f ? sumbuOrientasi.normalized : Vector3.up;
+
+        // acuan awal (sekali saja)
+        if (!sudahAcuan)
+        {
+            sudahAcuan = true;
+            if (mulaiDariTitikTerdekat)
+            {
+                Vector3 terdekat;
+                jarakTempuh = Proyeksi(posisiAwalKatrol, out terdekat);
+            }
+            else jarakTempuh = 0f;
+
+            Vector3 arahAwal;
+            titikAwalDiGaris = Sampel(jarakTempuh, out arahAwal);
+
+            Vector3 proj = Vector3.ProjectOnPlane(arahAwal * arah, sumbu);
+            arahAcuan = proj.sqrMagnitude > 0.000001f ? proj.normalized : Vector3.ProjectOnPlane(Vector3.right, sumbu).normalized;
+        }
+
         float gerak = s * jarakPerDerajat * pengali;
         float sebelum = jarakTempuh;
         jarakTempuh += gerak * arah;
@@ -83,9 +130,29 @@ public class KatrolIkutLine : MonoBehaviour
         }
 
         Vector3 arahGaris;
-        transform.position = Sampel(jarakTempuh, out arahGaris);
-        if (hadapiArahGaris && arahGaris.sqrMagnitude > 0.0001f)
-            transform.rotation = Quaternion.LookRotation(arahGaris);
+        Vector3 titikSekarang = Sampel(jarakTempuh, out arahGaris);
+        Vector3 perpindahan = titikSekarang - titikAwalDiGaris;
+
+        // rotasi: hanya belok di sekitar sumbu orientasi, tanpa mendongak
+        Quaternion rotasi = rotasiAwalKatrol;
+        if (hadapiArahGaris)
+        {
+            // arah garis sendiri (bukan arah gerak), jadi tidak berbalik 180 derajat di Bolak-Balik
+            Vector3 proj = Vector3.ProjectOnPlane(arahGaris * arah, sumbu);
+            if (proj.sqrMagnitude > 0.000001f)
+            {
+                float target = Vector3.SignedAngle(arahAcuan, proj.normalized, sumbu);
+                target = Mathf.Clamp(target, -batasBelok, batasBelok);
+                sudutOrientasi = Mathf.LerpAngle(sudutOrientasi, target,
+                                                 1f - Mathf.Exp(-kehalusanBelok * Time.deltaTime));
+            }
+            rotasi = Quaternion.AngleAxis(sudutOrientasi, sumbu) * rotasiAwalKatrol;
+        }
+
+        // posisi model dikunci di jalurnya, lalu Transform disesuaikan supaya model tidak berayun
+        Vector3 posisiModelTarget = pertahankanPosisiEditor ? posisiAwalModel + perpindahan : titikSekarang;
+        transform.rotation = rotasi;
+        transform.position = posisiModelTarget - rotasi * offsetModelLokal;
 
         // putar sesuai jarak: sudut = jarak / radius (radian)
         float selisih = jarakTempuh - sebelum;
@@ -111,6 +178,30 @@ public class KatrolIkutLine : MonoBehaviour
             titik.Add(p);
             panjangKumulatif.Add(acc);
         }
+    }
+
+    // titik di garis yang paling dekat dengan posisi tertentu
+    float Proyeksi(Vector3 posisi, out Vector3 titikTerdekat)
+    {
+        float terbaik = float.MaxValue;
+        float jarakTerbaik = 0f;
+        titikTerdekat = titik[0];
+
+        for (int i = 1; i < titik.Count; i++)
+        {
+            Vector3 ab = titik[i] - titik[i - 1];
+            float panjang2 = ab.sqrMagnitude;
+            float t = panjang2 > 0.000001f ? Mathf.Clamp01(Vector3.Dot(posisi - titik[i - 1], ab) / panjang2) : 0f;
+            Vector3 p = titik[i - 1] + ab * t;
+            float d = (posisi - p).sqrMagnitude;
+            if (d < terbaik)
+            {
+                terbaik = d;
+                titikTerdekat = p;
+                jarakTerbaik = panjangKumulatif[i - 1] + ab.magnitude * t;
+            }
+        }
+        return jarakTerbaik;
     }
 
     Vector3 Sampel(float jarak, out Vector3 arahGaris)
