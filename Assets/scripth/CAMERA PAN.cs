@@ -8,8 +8,9 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Pindahkan kamera ke beberapa titik lewat tombol UI.
-/// Tiap titik bisa memakai Empty Object, dan posisi/rotasinya bisa diatur langsung di Inspector.
+/// Pindahkan kamera ke beberapa titik lewat tombol UI bertema emas & coklat.
+/// Tombol bisa dipasang di BANYAK Canvas sekaligus (Canvas 1, 2, 3, ...).
+/// Tiap titik bisa memakai Empty Object, dan posisi/rotasinya bisa diatur di Inspector.
 /// </summary>
 public class CameraPointSwitcher : MonoBehaviour
 {
@@ -34,7 +35,6 @@ public class CameraPointSwitcher : MonoBehaviour
         [Tooltip("Field of View di titik ini. Isi 0 untuk tidak mengubah FOV.")]
         public float fieldOfView = 0f;
 
-        // Hasil akhir posisi & rotasi world
         public Vector3 GetWorldPosition()
         {
             return point != null ? point.TransformPoint(position) : position;
@@ -47,6 +47,10 @@ public class CameraPointSwitcher : MonoBehaviour
                 : Quaternion.Euler(rotation);
         }
     }
+
+    // ---------------------------------------------------------------
+    //  Pengaturan
+    // ---------------------------------------------------------------
 
     [Header("Kamera")]
     [Tooltip("Kosongkan untuk memakai Camera.main")]
@@ -64,32 +68,71 @@ public class CameraPointSwitcher : MonoBehaviour
     public bool snapToFirstOnStart = false;
 
     [Header("Posisi Awal (tombol balik ke awal)")]
-    [Tooltip("Tambahkan tombol untuk kembali ke posisi kamera saat game dimulai")]
     public bool addStartButton = true;
     public string startButtonLabel = "Awal";
     [Tooltip("Centang: tombol Awal di paling kiri. Tidak dicentang: di paling kanan")]
     public bool startButtonFirst = true;
 
-    [Header("Tombol UI")]
+    [Header("Tombol UI - Lokasi")]
     [Tooltip("Centang agar tombol dibuat otomatis")]
     public bool autoCreateButtons = true;
-    public Vector2 buttonSize = new Vector2(160, 50);
-    public float buttonSpacing = 10f;
+    [Tooltip("Drag Canvas 1, Canvas 2, Canvas 3, ... ke sini. Panel tombol dibuat di SETIAP canvas ini.\nKosongkan untuk membuat satu canvas sendiri yang selalu tampil di atas.")]
+    public List<Canvas> targetCanvases = new List<Canvas>();
+    [Tooltip("Dipakai kalau 'Target Canvases' kosong. Makin besar makin di atas canvas lain.")]
+    public int ownCanvasSortingOrder = 100;
+
+    [Header("Tombol UI - Ukuran")]
+    public Vector2 buttonSize = new Vector2(170, 54);
+    public float buttonSpacing = 8f;
     public float bottomMargin = 30f;
+    [Tooltip("Jarak antara tepi panel dan tombol")]
+    public int panelPadding = 12;
+    [Tooltip("Tebal garis emas di pinggir tombol dan panel")]
+    public int borderThickness = 3;
+    public int fontSize = 22;
+    [Tooltip("Opsional. Kosongkan untuk font bawaan Unity")]
+    public Font customFont;
+
+    [Header("Tema Emas & Coklat")]
+    public Color gold = new Color(0.84f, 0.65f, 0.18f);
+    public Color goldBright = new Color(1f, 0.86f, 0.38f);
+    public Color brownDark = new Color(0.16f, 0.09f, 0.04f);
+    public Color brownMid = new Color(0.43f, 0.26f, 0.12f);
+    public Color activeFill = new Color(0.86f, 0.64f, 0.16f);
+    public Color textColor = new Color(1f, 0.91f, 0.58f);
 
     [Header("Alat Bantu Editor (klik kanan nama script -> pilih menu)")]
     [Tooltip("Nomor titik (mulai dari 0) yang dipakai oleh menu alat bantu di bawah")]
     public int editIndex = 0;
 
+    // ---------------------------------------------------------------
+    //  Data internal
+    // ---------------------------------------------------------------
+
+    private class ButtonView
+    {
+        public Image border;
+        public Image fill;
+        public Text text;
+        public Outline textOutline;
+    }
+
     private Coroutine moveRoutine;
-    private int currentIndex = -1;
-    private CameraPoint startPoint;   // posisi awal kamera, dicatat saat game mulai
+    private int currentIndex = -1;                 // -1 = posisi awal
+    private CameraPoint startPoint;
+    private readonly Dictionary<int, List<ButtonView>> views = new Dictionary<int, List<ButtonView>>();
+    private static Sprite roundedSprite;
 
     void Awake()
     {
         if (targetCamera == null) targetCamera = Camera.main;
+        if (targetCamera == null)
+        {
+            Debug.LogError("[CameraPointSwitcher] Kamera tidak ditemukan. Isi 'Target Camera' atau beri tag MainCamera.");
+            enabled = false;
+            return;
+        }
 
-        // Catat posisi, rotasi, dan FOV awal kamera
         startPoint = new CameraPoint
         {
             label = startButtonLabel,
@@ -102,8 +145,6 @@ public class CameraPointSwitcher : MonoBehaviour
 
     void Start()
     {
-        if (autoCreateButtons) CreateButtons();
-
         if (snapToFirstOnStart && points.Count > 0)
         {
             var p = points[0];
@@ -111,6 +152,9 @@ public class CameraPointSwitcher : MonoBehaviour
             if (p.fieldOfView > 0f) targetCamera.fieldOfView = p.fieldOfView;
             currentIndex = 0;
         }
+
+        if (autoCreateButtons) CreateButtons();
+        RefreshHighlight();
     }
 
     // ---------------------------------------------------------------
@@ -129,16 +173,10 @@ public class CameraPointSwitcher : MonoBehaviour
         StartMove(points[index], index);
     }
 
-    /// <summary>Kembali ke posisi awal kamera (saat game dimulai). Bisa dipanggil dari Button OnClick.</summary>
+    /// <summary>Kembali ke posisi awal kamera (saat game dimulai).</summary>
     public void MoveToStart()
     {
         StartMove(startPoint, -1);
-    }
-
-    private void StartMove(CameraPoint target, int indexAfter)
-    {
-        if (moveRoutine != null) StopCoroutine(moveRoutine);
-        moveRoutine = StartCoroutine(MoveRoutine(target, indexAfter));
     }
 
     /// <summary>Opsional: tombol "Next" untuk lanjut ke titik berikutnya.</summary>
@@ -146,6 +184,14 @@ public class CameraPointSwitcher : MonoBehaviour
     {
         if (points.Count == 0) return;
         MoveToPoint((currentIndex + 1) % points.Count);
+    }
+
+    private void StartMove(CameraPoint target, int indexAfter)
+    {
+        if (moveRoutine != null) StopCoroutine(moveRoutine);
+        currentIndex = indexAfter;
+        RefreshHighlight();
+        moveRoutine = StartCoroutine(MoveRoutine(target, indexAfter));
     }
 
     private IEnumerator MoveRoutine(CameraPoint target, int indexAfter)
@@ -232,7 +278,6 @@ public class CameraPointSwitcher : MonoBehaviour
         if (p.fieldOfView > 0f) cam.fieldOfView = p.fieldOfView;
     }
 
-    // Gizmo: titik tampil di Scene view sebagai ikon kamera + garis arah pandang
     void OnDrawGizmos()
     {
         for (int i = 0; i < points.Count; i++)
@@ -258,90 +303,292 @@ public class CameraPointSwitcher : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
-    //  Pembuatan tombol otomatis
+    //  Pembuatan UI
     // ---------------------------------------------------------------
+
     private void CreateButtons()
     {
-        if (FindObjectOfType<EventSystem>() == null)
-        {
-            var es = new GameObject("EventSystem", typeof(EventSystem));
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            es.AddComponent(System.Type.GetType(
-                "UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem"));
-#else
-            es.AddComponent<StandaloneInputModule>();
-#endif
-        }
+        EnsureEventSystem();
+        Font font = customFont != null ? customFont : GetDefaultFont();
 
+        // Kumpulkan canvas tujuan (abaikan yang kosong)
+        var canvases = new List<Canvas>();
+        foreach (var c in targetCanvases)
+            if (c != null) canvases.Add(c);
+
+        // Tidak ada canvas diisi -> buat canvas sendiri yang selalu di atas
+        if (canvases.Count == 0)
+            canvases.Add(CreateOwnCanvas());
+
+        foreach (var c in canvases)
+        {
+            if (c.GetComponent<GraphicRaycaster>() == null)
+                c.gameObject.AddComponent<GraphicRaycaster>();
+
+            BuildPanel(c.transform, font);
+        }
+    }
+
+    private void EnsureEventSystem()
+    {
+#if UNITY_2023_1_OR_NEWER
+        bool exists = FindFirstObjectByType<EventSystem>() != null;
+#else
+        bool exists = FindObjectOfType<EventSystem>() != null;
+#endif
+        if (exists) return;
+
+        var es = new GameObject("EventSystem", typeof(EventSystem));
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+        es.AddComponent(System.Type.GetType(
+            "UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem"));
+#else
+        es.AddComponent<StandaloneInputModule>();
+#endif
+    }
+
+    private static Font GetDefaultFont()
+    {
+#if UNITY_2022_2_OR_NEWER
+        return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+#else
+        return Resources.GetBuiltinResource<Font>("Arial.ttf");
+#endif
+    }
+
+    private Canvas CreateOwnCanvas()
+    {
         var canvasGO = new GameObject("CameraButtonsCanvas");
         var canvas = canvasGO.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = ownCanvasSortingOrder;
+
         var scaler = canvasGO.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
-        canvasGO.AddComponent<GraphicRaycaster>();
 
-        var container = new GameObject("Buttons", typeof(RectTransform));
-        container.transform.SetParent(canvasGO.transform, false);
-        var rt = container.GetComponent<RectTransform>();
+        canvasGO.AddComponent<GraphicRaycaster>();
+        return canvas;
+    }
+
+    // Panel: bingkai emas -> isi coklat gelap -> deretan tombol
+    private void BuildPanel(Transform canvasTransform, Font font)
+    {
+        var root = new GameObject("CameraButtonsPanel", typeof(RectTransform));
+        root.transform.SetParent(canvasTransform, false);
+        var rt = (RectTransform)root.transform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
         rt.pivot = new Vector2(0.5f, 0f);
         rt.anchoredPosition = new Vector2(0, bottomMargin);
-        rt.sizeDelta = new Vector2(0, buttonSize.y);
 
-        var layout = container.AddComponent<HorizontalLayoutGroup>();
-        layout.spacing = buttonSpacing;
-        layout.childAlignment = TextAnchor.MiddleCenter;
-        layout.childControlWidth = layout.childControlHeight = false;
-        layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+        var frame = root.AddComponent<Image>();
+        frame.sprite = GetRoundedSprite();
+        frame.type = Image.Type.Sliced;
+        frame.color = gold;
+        frame.raycastTarget = false;
 
-        var fitter = container.AddComponent<ContentSizeFitter>();
+        var shadow = root.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+        shadow.effectDistance = new Vector2(0f, -5f);
+
+        var frameLayout = root.AddComponent<HorizontalLayoutGroup>();
+        frameLayout.padding = new RectOffset(borderThickness, borderThickness, borderThickness, borderThickness);
+        frameLayout.childControlWidth = true;
+        frameLayout.childControlHeight = true;
+        frameLayout.childForceExpandWidth = false;
+        frameLayout.childForceExpandHeight = false;
+
+        var fitter = root.AddComponent<ContentSizeFitter>();
         fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        // Isi panel
+        var inner = new GameObject("Inner", typeof(RectTransform));
+        inner.transform.SetParent(root.transform, false);
 
-        // Tombol "Awal" di paling kiri
+        var innerImg = inner.AddComponent<Image>();
+        innerImg.sprite = GetRoundedSprite();
+        innerImg.type = Image.Type.Sliced;
+        innerImg.color = brownDark;
+        innerImg.raycastTarget = false;
+
+        var row = inner.AddComponent<HorizontalLayoutGroup>();
+        row.padding = new RectOffset(panelPadding, panelPadding, panelPadding, panelPadding);
+        row.spacing = buttonSpacing;
+        row.childAlignment = TextAnchor.MiddleCenter;
+        row.childControlWidth = false;
+        row.childControlHeight = false;
+        row.childForceExpandWidth = false;
+        row.childForceExpandHeight = false;
+
+        // Tombol-tombol
         if (addStartButton && startButtonFirst)
-            CreateOneButton(container.transform, font, startButtonLabel, MoveToStart);
+            CreateOneButton(inner.transform, font, startButtonLabel, -1, MoveToStart);
 
-        // Tombol tiap titik
         for (int i = 0; i < points.Count; i++)
         {
             int index = i;
             string label = string.IsNullOrEmpty(points[i].label) ? "Titik " + (i + 1) : points[i].label;
-            CreateOneButton(container.transform, font, label, () => MoveToPoint(index));
+            CreateOneButton(inner.transform, font, label, index, () => MoveToPoint(index));
         }
 
-        // Tombol "Awal" di paling kanan
         if (addStartButton && !startButtonFirst)
-            CreateOneButton(container.transform, font, startButtonLabel, MoveToStart);
+            CreateOneButton(inner.transform, font, startButtonLabel, -1, MoveToStart);
     }
 
-    private void CreateOneButton(Transform parent, Font font, string label, UnityEngine.Events.UnityAction onClick)
+    private void CreateOneButton(Transform parent, Font font, string label, int index,
+                                 UnityEngine.Events.UnityAction onClick)
     {
+        if (string.IsNullOrEmpty(label)) label = "Awal";
+
+        // Bingkai emas (sekaligus area klik)
         var btnGO = new GameObject("Btn_" + label, typeof(RectTransform));
         btnGO.transform.SetParent(parent, false);
-        btnGO.GetComponent<RectTransform>().sizeDelta = buttonSize;
+        ((RectTransform)btnGO.transform).sizeDelta = buttonSize;
 
-        var img = btnGO.AddComponent<Image>();
-        img.color = new Color(0.12f, 0.12f, 0.12f, 0.85f);
+        var border = btnGO.AddComponent<Image>();
+        border.sprite = GetRoundedSprite();
+        border.type = Image.Type.Sliced;
+        border.color = gold;
 
-        var btn = btnGO.AddComponent<Button>();
-        btn.targetGraphic = img;
-        btn.onClick.AddListener(onClick);
+        var shadow = btnGO.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.45f);
+        shadow.effectDistance = new Vector2(0f, -3f);
 
+        // Isi coklat
+        var fill = CreateStretchedImage("Fill", btnGO.transform, borderThickness, GetRoundedSprite(), brownMid);
+
+        // Kilau tipis di bagian atas
+        var shineGO = new GameObject("Shine", typeof(RectTransform));
+        shineGO.transform.SetParent(btnGO.transform, false);
+        var shineRT = (RectTransform)shineGO.transform;
+        shineRT.anchorMin = new Vector2(0f, 0.5f);
+        shineRT.anchorMax = new Vector2(1f, 1f);
+        shineRT.offsetMin = new Vector2(borderThickness + 3, 0f);
+        shineRT.offsetMax = new Vector2(-(borderThickness + 3), -(borderThickness + 2));
+        var shine = shineGO.AddComponent<Image>();
+        shine.sprite = GetRoundedSprite();
+        shine.type = Image.Type.Sliced;
+        shine.color = new Color(1f, 0.9f, 0.6f, 0.12f);
+        shine.raycastTarget = false;
+
+        // Teks
         var txtGO = new GameObject("Text", typeof(RectTransform));
         txtGO.transform.SetParent(btnGO.transform, false);
-        var txtRT = txtGO.GetComponent<RectTransform>();
+        var txtRT = (RectTransform)txtGO.transform;
         txtRT.anchorMin = Vector2.zero;
         txtRT.anchorMax = Vector2.one;
-        txtRT.offsetMin = txtRT.offsetMax = Vector2.zero;
+        txtRT.offsetMin = new Vector2(8f, 2f);
+        txtRT.offsetMax = new Vector2(-8f, -2f);
 
         var txt = txtGO.AddComponent<Text>();
-        txt.text = string.IsNullOrEmpty(label) ? "Awal" : label;
+        txt.text = label;
         txt.font = font;
-        txt.fontSize = 22;
+        txt.fontStyle = FontStyle.Bold;
+        txt.fontSize = fontSize;
         txt.alignment = TextAnchor.MiddleCenter;
-        txt.color = Color.white;
+        txt.color = textColor;
+        txt.raycastTarget = false;
+        txt.resizeTextForBestFit = true;
+        txt.resizeTextMinSize = 12;
+        txt.resizeTextMaxSize = fontSize;
+
+        var outline = txtGO.AddComponent<Outline>();
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        // Tombol
+        var btn = btnGO.AddComponent<Button>();
+        btn.targetGraphic = fill;
+        btn.transition = Selectable.Transition.ColorTint;
+
+        var cb = btn.colors;
+        cb.normalColor = new Color(0.9f, 0.9f, 0.9f, 1f);
+        cb.highlightedColor = Color.white;
+        cb.pressedColor = new Color(0.65f, 0.65f, 0.65f, 1f);
+        cb.selectedColor = new Color(0.9f, 0.9f, 0.9f, 1f);
+        cb.fadeDuration = 0.08f;
+        btn.colors = cb;
+
+        btn.navigation = new Navigation { mode = Navigation.Mode.None };
+        btn.onClick.AddListener(onClick);
+
+        // Simpan agar bisa disorot saat aktif
+        if (!views.ContainsKey(index)) views[index] = new List<ButtonView>();
+        views[index].Add(new ButtonView { border = border, fill = fill, text = txt, textOutline = outline });
+    }
+
+    private static Image CreateStretchedImage(string name, Transform parent, float inset, Sprite sprite, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(inset, inset);
+        rt.offsetMax = new Vector2(-inset, -inset);
+
+        var img = go.AddComponent<Image>();
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    // Tombol yang sedang aktif tampil emas terang, yang lain coklat
+    private void RefreshHighlight()
+    {
+        foreach (var pair in views)
+        {
+            bool active = pair.Key == currentIndex;
+            foreach (var v in pair.Value)
+            {
+                if (v.border == null) continue;
+                v.border.color = active ? goldBright : gold;
+                v.fill.color = active ? activeFill : brownMid;
+                v.text.color = active ? brownDark : textColor;
+                v.textOutline.effectColor = active
+                    ? new Color(1f, 0.93f, 0.6f, 0.45f)
+                    : new Color(0.1f, 0.05f, 0.02f, 0.9f);
+            }
+        }
+    }
+
+    // Sprite kotak bersudut bulat yang dibuat lewat kode (tanpa perlu aset gambar)
+    private static Sprite GetRoundedSprite()
+    {
+        if (roundedSprite != null) return roundedSprite;
+
+        const int size = 64;
+        const float radius = 18f;
+        const float border = 20f;
+
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+
+        var pixels = new Color32[size * size];
+        float half = size * 0.5f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float px = x + 0.5f - half;
+                float py = y + 0.5f - half;
+                float dx = Mathf.Max(Mathf.Abs(px) - (half - radius), 0f);
+                float dy = Mathf.Max(Mathf.Abs(py) - (half - radius), 0f);
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(radius - d + 0.5f);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply();
+
+        roundedSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f),
+            100f, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+        return roundedSprite;
     }
 }
