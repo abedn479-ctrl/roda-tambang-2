@@ -20322,7 +20322,7 @@ MonoBehaviour:
     girUtama: {fileID: 1637679305}
     girKecil: {fileID: 1637679304}
     girBesar: {fileID: 1637679303}
-    harga: 50
+    harga: 20
     coinPerPutaran: 2
     pengaliCart: 1
     dimiliki: 0
@@ -20335,7 +20335,7 @@ MonoBehaviour:
     girUtama: {fileID: 1558775369}
     girKecil: {fileID: 1558775368}
     girBesar: {fileID: 1558775367}
-    harga: 75
+    harga: 30
     coinPerPutaran: 3
     pengaliCart: 1.3
     dimiliki: 0
@@ -20348,7 +20348,7 @@ MonoBehaviour:
     girUtama: {fileID: 1982246216}
     girKecil: {fileID: 1982246215}
     girBesar: {fileID: 1982246214}
-    harga: 125
+    harga: 45
     coinPerPutaran: 5
     pengaliCart: 1.5
     dimiliki: 0
@@ -20361,7 +20361,7 @@ MonoBehaviour:
     girUtama: {fileID: 2096164010}
     girKecil: {fileID: 2096164009}
     girBesar: {fileID: 2096164008}
-    harga: 200
+    harga: 67
     coinPerPutaran: 8
     pengaliCart: 1.7
     dimiliki: 0
@@ -20374,7 +20374,7 @@ MonoBehaviour:
     girUtama: {fileID: 1412439363}
     girKecil: {fileID: 1412439362}
     girBesar: {fileID: 1412439361}
-    harga: 325
+    harga: 125
     coinPerPutaran: 13
     pengaliCart: 1.9
     dimiliki: 0
@@ -20400,7 +20400,7 @@ MonoBehaviour:
     girUtama: {fileID: 174945348}
     girKecil: {fileID: 174945343}
     girBesar: {fileID: 174945340}
-    harga: 850
+    harga: 450
     coinPerPutaran: 34
     pengaliCart: 2.4
     dimiliki: 0
@@ -20413,7 +20413,7 @@ MonoBehaviour:
     girUtama: {fileID: 1208632126}
     girKecil: {fileID: 1208632125}
     girBesar: {fileID: 1208632124}
-    harga: 1375
+    harga: 1100
     coinPerPutaran: 55
     pengaliCart: 2.7
     dimiliki: 0
@@ -20426,7 +20426,7 @@ MonoBehaviour:
     girUtama: {fileID: 95323419}
     girKecil: {fileID: 95323418}
     girBesar: {fileID: 95323417}
-    harga: 2225
+    harga: 3000
     coinPerPutaran: 89
     pengaliCart: 3
     dimiliki: 0
